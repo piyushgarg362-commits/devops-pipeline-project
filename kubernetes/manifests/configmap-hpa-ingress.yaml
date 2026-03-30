@@ -1,0 +1,83 @@
+# ── Namespace ─────────────────────────────────────────────────
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: production
+  labels:
+    environment: production
+---
+# ── ConfigMap: non-sensitive app config ───────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: devops-app-config
+  namespace: production
+data:
+  NODE_ENV: "production"
+  APP_VERSION: "1.0.0"
+  LOG_LEVEL: "info"
+---
+# ── Secret: sensitive credentials (base64-encoded) ────────────
+apiVersion: v1
+kind: Secret
+metadata:
+  name: devops-app-secret
+  namespace: production
+type: Opaque
+data:
+  # echo -n 'your-secret-value' | base64
+  API_KEY: eW91ci1zZWNyZXQta2V5   # placeholder
+---
+# ── HorizontalPodAutoscaler: auto-scale 3–10 pods ─────────────
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: devops-app-hpa
+  namespace: production
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: devops-app
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+---
+# ── Ingress: route external traffic ───────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: devops-app-ingress
+  namespace: production
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: devops-app.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: devops-app-service
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - devops-app.example.com
+      secretName: devops-app-tls

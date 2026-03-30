@@ -1,0 +1,35 @@
+# Node.js
+app/node_modules/
+app/coverage/
+app/junit.xml
+app/.env
+app/.env.*
+
+# Terraform
+terraform/.terraform/
+terraform/.terraform.lock.hcl
+terraform/terraform.tfstate
+terraform/terraform.tfstate.backup
+terraform/*.tfvars
+!terraform/terraform.tfvars.example
+
+# Docker
+.dockerignore
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+
+# Kubernetes secrets (never commit these)
+*-secret.yaml
+kubeconfig

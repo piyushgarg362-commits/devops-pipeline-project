@@ -1,0 +1,204 @@
+
+//  Jenkinsfile — DevOps CI/CD Pipeline
+
+
+pipeline {
+    agent any
+
+    // ── Tool versions ─────────────────────────────────────
+    tools {
+        nodejs 'NodeJS-20'
+    }
+
+    // ── Pipeline-wide environment variables ───────────────
+    environment {
+        DOCKER_REGISTRY    = 'docker.io'
+        DOCKER_IMAGE       = 'your-dockerhub-username/devops-app'
+        IMAGE_TAG          = "${BUILD_NUMBER}"
+        KUBECONFIG_SECRET  = 'kubeconfig-credentials'
+        HELM_RELEASE_NAME  = 'devops-app'
+        HELM_NAMESPACE     = 'production'
+        HELM_CHART_PATH    = 'kubernetes/helm/devops-app'
+        SONAR_PROJECT_KEY  = 'devops-cicd-demo'
+    }
+
+    // ── Build triggers ────────────────────────────────────
+    triggers {
+        githubPush()        // Trigger on every GitHub push
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timeout(time: 30, unit: 'MINUTES')
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    stages {
+
+        // ── Stage 1: Checkout ─────────────────────────────
+        stage('Checkout') {
+            steps {
+                echo '📥 Cloning source code from GitHub...'
+                checkout scm
+                sh 'git log --oneline -5'
+            }
+        }
+
+        // ── Stage 2: Install Dependencies ─────────────────
+        stage('Install Dependencies') {
+            steps {
+                dir('app') {
+                    echo '📦 Installing Node.js dependencies...'
+                    sh 'npm ci'
+                }
+            }
+        }
+
+        // ── Stage 3: Lint ─────────────────────────────────
+        stage('Lint') {
+            steps {
+                dir('app') {
+                    echo '🔍 Running ESLint...'
+                    sh 'npm run lint || true'
+                }
+            }
+        }
+
+        // ── Stage 4: Unit Tests ───────────────────────────
+        stage('Unit Tests') {
+            steps {
+                dir('app') {
+                    echo '🧪 Running Jest unit tests with coverage...'
+                    sh 'npm test -- --ci --reporters=default --reporters=jest-junit'
+                }
+            }
+            post {
+                always {
+                    junit 'app/junit.xml'
+                    publishHTML([
+                        allowMissing: false,
+                        alwaysLinkToLastBuild: true,
+                        keepAll: true,
+                        reportDir: 'app/coverage/lcov-report',
+                        reportFiles: 'index.html',
+                        reportName: 'Code Coverage Report'
+                    ])
+                }
+            }
+        }
+
+        // ── Stage 5: Docker Build ─────────────────────────
+        stage('Docker Build') {
+            steps {
+                echo "🐳 Building Docker image: ${DOCKER_IMAGE}:${IMAGE_TAG}"
+                sh """
+                    docker build \
+                        -f docker/Dockerfile \
+                        -t ${DOCKER_IMAGE}:${IMAGE_TAG} \
+                        -t ${DOCKER_IMAGE}:latest \
+                        --build-arg BUILD_DATE=\$(date -u +%Y-%m-%dT%H:%M:%SZ) \
+                        --build-arg VCS_REF=\$(git rev-parse --short HEAD) \
+                        .
+                """
+            }
+        }
+
+        // ── Stage 6: Docker Security Scan ─────────────────
+        stage('Security Scan') {
+            steps {
+                echo '🔒 Scanning Docker image with Trivy...'
+                sh """
+                    trivy image \
+                        --exit-code 0 \
+                        --severity HIGH,CRITICAL \
+                        --format table \
+                        ${DOCKER_IMAGE}:${IMAGE_TAG}
+                """
+            }
+        }
+
+        // ── Stage 7: Push to Registry ─────────────────────
+        stage('Push to Registry') {
+            when {
+                branch 'main'
+            }
+            steps {
+                echo '🚀 Pushing image to Docker Hub...'
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-credentials',
+                    usernameVariable: 'DOCKER_USER',
+                    passwordVariable: 'DOCKER_PASS'
+                )]) {
+                    sh """
+                        echo \$DOCKER_PASS | docker login -u \$DOCKER_USER --password-stdin
+                        docker push ${DOCKER_IMAGE}:${IMAGE_TAG}
+                        docker push ${DOCKER_IMAGE}:latest
+                    """
+                }
+            }
+        }
+
+        // ── Stage 8: Deploy to Kubernetes via Helm ────────
+        stage('Deploy to Kubernetes') {
+            when {
+                branch 'main'
+            }
+            steps {
+                echo "☸️  Deploying ${HELM_RELEASE_NAME} to Kubernetes namespace: ${HELM_NAMESPACE}"
+                withCredentials([file(
+                    credentialsId: "${KUBECONFIG_SECRET}",
+                    variable: 'KUBECONFIG'
+                )]) {
+                    sh """
+                        helm upgrade --install ${HELM_RELEASE_NAME} ${HELM_CHART_PATH} \
+                            --namespace ${HELM_NAMESPACE} \
+                            --create-namespace \
+                            --set image.tag=${IMAGE_TAG} \
+                            --set image.repository=${DOCKER_IMAGE} \
+                            --wait \
+                            --timeout 5m
+                    """
+                }
+            }
+        }
+
+        // ── Stage 9: Verify Deployment ────────────────────
+        stage('Verify Deployment') {
+            when {
+                branch 'main'
+            }
+            steps {
+                echo '✅ Verifying Kubernetes deployment health...'
+                withCredentials([file(
+                    credentialsId: "${KUBECONFIG_SECRET}",
+                    variable: 'KUBECONFIG'
+                )]) {
+                    sh """
+                        kubectl rollout status deployment/${HELM_RELEASE_NAME} \
+                            -n ${HELM_NAMESPACE} \
+                            --timeout=120s
+                        kubectl get pods -n ${HELM_NAMESPACE} -l app=${HELM_RELEASE_NAME}
+                    """
+                }
+            }
+        }
+    }
+
+    // ── Post-pipeline actions ─────────────────────────────
+    post {
+        success {
+            echo '✅ Pipeline completed successfully!'
+            // slackSend(color: 'good', message: "✅ Build #${BUILD_NUMBER} succeeded on ${BRANCH_NAME}")
+        }
+        failure {
+            echo '❌ Pipeline FAILED!'
+            // slackSend(color: 'danger', message: "❌ Build #${BUILD_NUMBER} failed on ${BRANCH_NAME}")
+        }
+        always {
+            echo '🧹 Cleaning up local Docker images...'
+            sh "docker rmi ${DOCKER_IMAGE}:${IMAGE_TAG} || true"
+            cleanWs()
+        }
+    }
+}
