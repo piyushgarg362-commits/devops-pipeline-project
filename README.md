@@ -377,5 +377,5 @@ kubectl rollout undo deployment/devops-app -n production
 
 ---
 
-*BTech CSE Final Year Project — Demonstrating end-to-end DevOps engineering practices used in production environments.*
+*Demonstrating end-to-end DevOps engineering practices used in production environments.*
 # devops-pipeline-project
