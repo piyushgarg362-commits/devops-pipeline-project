@@ -161,7 +161,7 @@ devops-pipeline-project/
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/your-username/devops-pipeline-project.git
+git clone https://github.com/NavneetNandann/devops-pipeline-project.git 
 cd devops-pipeline-project
 
 # 2. One-command setup (installs deps, runs tests, starts Docker Compose)
@@ -378,4 +378,4 @@ kubectl rollout undo deployment/devops-app -n production
 ---
 
 *Demonstrating end-to-end DevOps engineering practices used in production environments.*
-# devops-pipeline-project
+
