@@ -147,7 +147,6 @@ pipeline {
                     sh """
                         helm upgrade --install ${HELM_RELEASE_NAME} ${HELM_CHART_PATH} \
                             --namespace ${HELM_NAMESPACE} \
-                            --create-namespace \
                             --set image.tag=${IMAGE_TAG} \
                             --set image.repository=${DOCKER_IMAGE} \
                             --wait \
