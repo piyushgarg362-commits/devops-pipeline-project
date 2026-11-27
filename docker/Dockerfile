@@ -26,6 +26,8 @@ RUN npm ci --only=production
 # Stage 3: Production Image
 # ─────────────────────────────────────────────
 FROM node:20-alpine AS production
+RUN npm install -g npm@11.21.3
+RUN apk upgrade --no-cache
 
 # Create non-root user for security
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
