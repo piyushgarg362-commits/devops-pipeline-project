@@ -13,11 +13,11 @@ pipeline {
     // ── Pipeline-wide environment variables ───────────────
     environment {
         DOCKER_REGISTRY    = 'docker.io'
-        DOCKER_IMAGE       = 'your-dockerhub-username/devops-app'
+        DOCKER_IMAGE       = 'piyushgarg949/devops-app'
         IMAGE_TAG          = "${BUILD_NUMBER}"
         KUBECONFIG_SECRET  = 'kubeconfig-credentials'
         HELM_RELEASE_NAME  = 'devops-app'
-        HELM_NAMESPACE     = 'production'
+        HELM_NAMESPACE     = 'student-project2'
         HELM_CHART_PATH    = 'kubernetes/helm/devops-app'
         SONAR_PROJECT_KEY  = 'devops-cicd-demo'
     }
@@ -60,7 +60,7 @@ pipeline {
             steps {
                 dir('app') {
                     echo '🔍 Running ESLint...'
-                    sh 'npm run lint || true'
+                    sh 'npm run lint'
                 }
             }
         }
@@ -70,7 +70,7 @@ pipeline {
             steps {
                 dir('app') {
                     echo '🧪 Running Jest unit tests with coverage...'
-                    sh 'npm test -- --ci --reporters=default --reporters=jest-junit'
+                    sh 'JEST_JUNIT_OUTPUT_FILE=junit.xml npm test -- --ci --reporters=default --reporters=jest-junit'
                 }
             }
             post {
@@ -110,7 +110,7 @@ pipeline {
                 echo '🔒 Scanning Docker image with Trivy...'
                 sh """
                     trivy image \
-                        --exit-code 0 \
+                        --exit-code 1 \
                         --severity HIGH,CRITICAL \
                         --format table \
                         ${DOCKER_IMAGE}:${IMAGE_TAG}
@@ -120,9 +120,6 @@ pipeline {
 
         // ── Stage 7: Push to Registry ─────────────────────
         stage('Push to Registry') {
-            when {
-                branch 'main'
-            }
             steps {
                 echo '🚀 Pushing image to Docker Hub...'
                 withCredentials([usernamePassword(
@@ -141,9 +138,6 @@ pipeline {
 
         // ── Stage 8: Deploy to Kubernetes via Helm ────────
         stage('Deploy to Kubernetes') {
-            when {
-                branch 'main'
-            }
             steps {
                 echo "☸️  Deploying ${HELM_RELEASE_NAME} to Kubernetes namespace: ${HELM_NAMESPACE}"
                 withCredentials([file(
@@ -165,26 +159,25 @@ pipeline {
 
         // ── Stage 9: Verify Deployment ────────────────────
         stage('Verify Deployment') {
-            when {
-                branch 'main'
-            }
             steps {
                 echo '✅ Verifying Kubernetes deployment health...'
                 withCredentials([file(
                     credentialsId: "${KUBECONFIG_SECRET}",
                     variable: 'KUBECONFIG'
                 )]) {
-                    sh """
-                        kubectl rollout status deployment/${HELM_RELEASE_NAME} \
-                            -n ${HELM_NAMESPACE} \
-                            --timeout=120s
-                        kubectl get pods -n ${HELM_NAMESPACE} -l app=${HELM_RELEASE_NAME}
-                    """
+                     sh """
+    kubectl rollout status deployment/${HELM_RELEASE_NAME} \
+        -n ${HELM_NAMESPACE} \
+        --timeout=120s
+
+    kubectl get deployment ${HELM_RELEASE_NAME} -n ${HELM_NAMESPACE}
+    kubectl get pods -n ${HELM_NAMESPACE} -l app=devops-app
+    kubectl get service ${HELM_RELEASE_NAME} -n ${HELM_NAMESPACE}
+"""
                 }
             }
         }
     }
-
     // ── Post-pipeline actions ─────────────────────────────
     post {
         success {
